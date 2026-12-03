@@ -203,6 +203,7 @@ $('#paste-form').addEventListener('submit', async (e) => {
     state.view = 'day';
     if (result.game !== state.game) {
       state.game = result.game;
+      state.scores = [];
       localStorage.setItem(GAME_KEY, result.game);
     }
     await load({ selectPuzzle: result.puzzle });
