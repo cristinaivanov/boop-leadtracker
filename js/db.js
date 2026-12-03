@@ -11,8 +11,9 @@ function request(path, options = {}) {
       ...options.headers,
     },
   }).then(async (res) => {
-    if (!res.ok) throw new Error(`Database error (${res.status}): ${await res.text()}`);
-    return res.status === 204 ? null : res.json();
+    const body = await res.text();
+    if (!res.ok) throw new Error(`Database error (${res.status}): ${body}`);
+    return body ? JSON.parse(body) : null;
   });
 }
 
