@@ -7,7 +7,6 @@ function request(path, options = {}) {
     ...options,
     headers: {
       apikey: config.supabaseAnonKey,
-      Authorization: `Bearer ${config.supabaseAnonKey}`,
       'Content-Type': 'application/json',
       ...options.headers,
     },
