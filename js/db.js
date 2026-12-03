@@ -21,10 +21,10 @@ export function fetchScores(game) {
   return request(`scores?select=player,puzzle,total,parts,created_at&game=eq.${game}&order=created_at.asc`);
 }
 
-export function saveScore({ player, game, puzzle, total, parts, raw }) {
+export function saveScores(rows) {
   return request('scores?on_conflict=game,puzzle,player', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ player, game, puzzle, total, parts, raw }),
+    body: JSON.stringify(rows.map(({ player, game, puzzle, total, parts, raw = null }) => ({ player, game, puzzle, total, parts, raw }))),
   });
 }

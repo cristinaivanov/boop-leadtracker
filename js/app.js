@@ -1,10 +1,12 @@
 import { parseResult, GAMES } from './parse.js';
-import { fetchScores, saveScore, isConfigured } from './db.js';
+import { fetchScores, saveScores, isConfigured } from './db.js';
+import { readImportHash } from './importer.js';
+import { bookmarkletHref } from './bookmarklet.js';
 
 const PLAYER_KEY = 'leadtracker.player';
 const GAME_KEY = 'leadtracker.game';
 
-const TIER_SHORT = { Miss: '✗', Common: 'Com', Uncommon: 'Unc', Rare: 'Rare', Elusive: 'Elus', Farflung: 'FF' };
+const TIER_SHORT = { Miss: 'Miss', Common: 'Com', Uncommon: 'Unc', Rare: 'Rare', Elusive: 'Elus', Farflung: 'FF' };
 
 const state = {
   player: localStorage.getItem(PLAYER_KEY) || '',
@@ -55,13 +57,9 @@ function groupBy(items, keyOf) {
   return groups;
 }
 
-function rankCell(rank) {
-  return ['🥇', '🥈', '🥉'][rank - 1] || rank;
-}
-
 function roundCells(game, parts) {
   return (parts.rounds || []).map((r) => {
-    if (game === 'maptap') return `<td class="num round">${r.score}<span class="emoji">${escapeHtml(r.emoji)}</span></td>`;
+    if (game === 'maptap') return `<td class="num round">${r.score}</td>`;
     return `<td class="round"><span class="tier tier-${r.toLowerCase()}" title="${r}">${TIER_SHORT[r] || escapeHtml(r)}</span></td>`;
   }).join('');
 }
@@ -74,7 +72,7 @@ function renderDay() {
     <thead><tr><th class="rank">#</th><th class="player">Player</th>${roundHeaders}<th class="num total">Total</th></tr></thead>
     <tbody>${rows.map((r) => `
       <tr class="${sameName(r.player, state.player) ? 'me' : ''}">
-        <td class="rank">${rankCell(r.rank)}</td>
+        <td class="rank${r.rank === 1 ? ' top' : ''}">${r.rank}</td>
         <td class="player">${escapeHtml(r.player)}</td>
         ${roundCells(state.game, r.parts)}
         <td class="num total">${r.total}${r.parts.max ? `<span class="max">/${r.parts.max}</span>` : ''}</td>
@@ -103,7 +101,7 @@ function renderAllTime() {
     <thead><tr><th class="rank">#</th><th class="player">Player</th><th class="num">Avg</th><th class="num">Best</th><th class="num">Wins</th><th class="num">Played</th></tr></thead>
     <tbody>${rows.map((r) => `
       <tr class="${sameName(r.player, state.player) ? 'me' : ''}">
-        <td class="rank">${rankCell(r.rank)}</td>
+        <td class="rank${r.rank === 1 ? ' top' : ''}">${r.rank}</td>
         <td class="player">${escapeHtml(r.player)}</td>
         <td class="num total">${r.avg}</td><td class="num">${r.best}</td><td class="num">${r.wins}</td><td class="num">${r.played}</td>
       </tr>`).join('')}
@@ -120,7 +118,7 @@ function render() {
   document.querySelectorAll('[data-game]').forEach((b) => b.classList.toggle('active', b.dataset.game === state.game));
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
   $('#play-link').href = GAMES[state.game].url;
-  $('#play-link').textContent = `Play ${GAMES[state.game].label} ↗`;
+  $('#play-link').textContent = `Play ${GAMES[state.game].label}`;
 
   const puzzles = puzzlesFor(state.scores, state.game);
   const idx = puzzles.indexOf(state.puzzle);
@@ -173,7 +171,8 @@ $('#name-form').addEventListener('submit', (e) => {
   state.player = name;
   localStorage.setItem(PLAYER_KEY, name);
   render();
-  load();
+  if (pendingImport) runImport();
+  else load();
 });
 
 $('#change-name').addEventListener('click', () => {
@@ -183,9 +182,60 @@ $('#change-name').addEventListener('click', () => {
   $('#name-input').focus();
 });
 
-$('#paste-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const raw = $('#paste-input').value;
+async function showPuzzle(game, puzzle) {
+  state.view = 'day';
+  if (game !== state.game) {
+    state.game = game;
+    state.scores = [];
+    localStorage.setItem(GAME_KEY, game);
+  }
+  await load({ selectPuzzle: puzzle });
+}
+
+let pendingImport = null;
+try {
+  pendingImport = readImportHash(location.hash);
+} catch (err) {
+  showStatus(err.message, 'error');
+}
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+
+async function runImport() {
+  const { game, results } = pendingImport;
+  pendingImport = null;
+  const label = GAMES[game].label;
+  if (!results.length) {
+    showStatus(`No finished ${label} games were found to import.`, 'error');
+    return load();
+  }
+  showStatus(`Importing ${results.length} ${label} games…`, 'info');
+  try {
+    await saveScores(results.map((r) => ({ ...r, player: state.player })));
+    const newest = results.map((r) => r.puzzle).sort(game === 'farflung' ? (a, b) => a - b : undefined).at(-1);
+    await showPuzzle(game, newest);
+    showStatus(`Imported ${results.length} ${label} ${results.length === 1 ? 'game' : 'games'}.`, 'success');
+  } catch (err) {
+    showStatus(err.message, 'error');
+  }
+}
+
+const appUrl = location.origin + location.pathname;
+$('#bookmarklet-link').href = bookmarkletHref(appUrl);
+$('#copy-bookmarklet').addEventListener('click', async () => {
+  const button = $('#copy-bookmarklet');
+  try {
+    await navigator.clipboard.writeText(bookmarkletHref(appUrl));
+    button.textContent = 'Copied';
+  } catch {
+    button.textContent = 'Copy failed';
+  }
+  setTimeout(() => { button.textContent = 'Copy bookmark code'; }, 2000);
+});
+
+let saving = false;
+
+async function submitResult(raw) {
+  if (saving) return;
   let result;
   try {
     result = parseResult(raw);
@@ -194,26 +244,53 @@ $('#paste-form').addEventListener('submit', async (e) => {
   }
   if (!isConfigured) return showStatus('The database is not connected yet.', 'error');
 
-  const button = $('#paste-submit');
-  button.disabled = true;
+  saving = true;
+  document.querySelectorAll('#clipboard-button, #paste-submit').forEach((b) => { b.disabled = true; });
   showStatus('Saving…', 'info');
   try {
-    await saveScore({ ...result, player: state.player, raw: raw.trim() });
+    await saveScores([{ ...result, player: state.player, raw: raw.trim() }]);
     $('#paste-input').value = '';
-    state.view = 'day';
-    if (result.game !== state.game) {
-      state.game = result.game;
-      state.scores = [];
-      localStorage.setItem(GAME_KEY, result.game);
-    }
-    await load({ selectPuzzle: result.puzzle });
+    $('#paste-form').hidden = true;
+    await showPuzzle(result.game, result.puzzle);
     const mine = withRanks(state.scores.filter((s) => s.puzzle === result.puzzle), 'total').find((r) => sameName(r.player, state.player));
     const count = state.scores.filter((s) => s.puzzle === result.puzzle).length;
     showStatus(`Saved ${GAMES[result.game].label} ${puzzleLabel(result.game, result.puzzle)}: ${result.total}. You're #${mine?.rank} of ${count}.`, 'success');
   } catch (err) {
     showStatus(err.message, 'error');
   } finally {
-    button.disabled = false;
+    saving = false;
+    document.querySelectorAll('#clipboard-button, #paste-submit').forEach((b) => { b.disabled = false; });
+  }
+}
+
+function showManualPaste(message) {
+  $('#paste-form').hidden = false;
+  $('#paste-input').focus();
+  showStatus(message, 'error');
+}
+
+$('#clipboard-button').addEventListener('click', async () => {
+  let text;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    return showManualPaste("Couldn't read your clipboard. Paste your result below instead.");
+  }
+  if (!text.trim()) return showStatus('Your clipboard is empty. Copy your result in the game first.', 'error');
+  submitResult(text);
+});
+
+$('#paste-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  submitResult($('#paste-input').value);
+});
+
+document.addEventListener('paste', (e) => {
+  if (!state.player || e.target.closest?.('input, textarea')) return;
+  const text = e.clipboardData?.getData('text') ?? '';
+  if (text.trim()) {
+    e.preventDefault();
+    submitResult(text);
   }
 });
 
@@ -233,4 +310,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 render();
-if (state.player) load();
+if (state.player) {
+  if (pendingImport) runImport();
+  else load();
+}

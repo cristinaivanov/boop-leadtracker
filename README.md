@@ -1,6 +1,6 @@
-# Leadtracker
+# Boop Leadtracker
 
-Daily leaderboard for [MapTap](https://www.maptap.gg) and [Farflung](https://farflung.game). Paste the share text from either game and see where you placed among friends, round by round.
+Daily leaderboard for [MapTap](https://www.maptap.gg) and [Farflung](https://farflung.game). Paste the share text from either game and see where you placed among the Boop group, round by round.
 
 Plain HTML/CSS/JS with no build step, hosted on GitHub Pages, with scores stored in Supabase.
 

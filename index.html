@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#14161c">
+  <meta name="theme-color" content="#0b0b0c">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Leadtracker">
-  <title>Leadtracker</title>
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Boop">
+  <title>Boop Leadtracker</title>
+  <link rel="icon" href="icons/boop-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/boop-180.png">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <h1>🏆 Leadtracker</h1>
-    <button id="change-name" class="chip" title="Change name"><span id="player-name"></span> ✎</button>
+    <h1>Boop Leadtracker</h1>
+    <button id="change-name" class="chip" title="Change name"><span id="player-name"></span></button>
   </header>
 
   <p id="setup-warning" class="banner" hidden>Database not connected yet: fill in <code>config.js</code> with your Supabase URL and anon key.</p>
@@ -30,14 +31,30 @@
   </section>
 
   <main id="main" hidden>
-    <section class="card">
-      <form id="paste-form">
-        <label for="paste-input">Paste today's result</label>
-        <textarea id="paste-input" rows="4" placeholder="www.maptap.gg December 3&#10;98🔥 91👑 87🎓 75🙂 78😁&#10;Final score: 822"></textarea>
+    <section class="add-score">
+      <button id="clipboard-button" type="button" class="primary">Paste from clipboard</button>
+      <form id="paste-form" hidden>
+        <textarea id="paste-input" rows="4" placeholder="Paste your result here"></textarea>
         <button id="paste-submit" type="submit">Add my score</button>
-        <p id="paste-status" class="status" role="status"></p>
       </form>
+      <p id="paste-status" class="status" role="status"></p>
     </section>
+
+    <details class="card import-help">
+      <summary>Skip the pasting: import straight from the game</summary>
+      <p>Add a "Send to Boop" bookmark once. After you play, open the bookmark while you're still on maptap.gg or farflung.game, and your scores (including past days) land here.</p>
+      <h3>On a computer</h3>
+      <p>Drag this to your bookmarks bar: <a id="bookmarklet-link" class="bookmarklet" onclick="event.preventDefault()">Send to Boop</a></p>
+      <h3>On iPhone (Safari)</h3>
+      <ol>
+        <li><button type="button" id="copy-bookmarklet">Copy bookmark code</button></li>
+        <li>Tap Share, then Add Bookmark. Name it "Send to Boop" and save.</li>
+        <li>Open Bookmarks, tap Edit, open the new bookmark, and replace its address with the copied code.</li>
+        <li>After playing, on the game's site, open Bookmarks and tap "Send to Boop".</li>
+      </ol>
+      <h3>On Android (Chrome)</h3>
+      <p>Same as iPhone to create it. To use it, type "Send to Boop" in the address bar on the game's site and tap the bookmark in the suggestions.</p>
+    </details>
 
     <nav class="tabs">
       <button data-game="maptap">MapTap</button>
@@ -53,9 +70,9 @@
     </div>
 
     <div id="day-nav" class="day-nav">
-      <button id="prev-day" aria-label="Previous day">‹</button>
+      <button id="prev-day" aria-label="Previous day">&larr;</button>
       <span id="day-label"></span>
-      <button id="next-day" aria-label="Next day">›</button>
+      <button id="next-day" aria-label="Next day">&rarr;</button>
     </div>
 
     <section id="board"></section>
