@@ -11,7 +11,7 @@ function sendToApp(appUrl) {
     }
     for (const [date, day] of Object.entries(history)) {
       const rounds = day && day.roundData;
-      if (rounds && rounds.length === 5 && day.finalScore > 0) entries.push([date, rounds.map((r) => r.score), day.finalScore]);
+      if (rounds && rounds.length === 5 && day.finalScore > 0) entries.push([date, rounds.map((r) => [r.score, r.cityName]), day.finalScore]);
     }
   } else if (/farflung/.test(host)) {
     game = 'farflung';
@@ -20,7 +20,7 @@ function sendToApp(appUrl) {
       const match = key.match(/^farflung:(?:record:v1:[^:]+:)?log:(\d{4}-\d{2}-\d{2})$/);
       if (!match) continue;
       const rounds = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(rounds) && rounds.length === 5) byDate[match[1]] = rounds.map((r) => [r.t, r.pts]);
+      if (Array.isArray(rounds) && rounds.length === 5) byDate[match[1]] = rounds.map((r) => [r.t, r.pts, r.n, r.i, r.p]);
     }
     entries = Object.entries(byDate);
   } else {

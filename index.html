@@ -38,23 +38,22 @@
         <button id="paste-submit" type="submit">Add my score</button>
       </form>
       <p id="paste-status" class="status" role="status"></p>
+      <details class="import-help">
+        <summary>Or import straight from the game</summary>
+        <p>Add a "Send to Boop" bookmark once. After you play, open the bookmark while you're still on maptap.gg or farflung.game, and your scores (including past days) land here.</p>
+        <h3>On a computer</h3>
+        <p>Drag this to your bookmarks bar: <a id="bookmarklet-link" class="bookmarklet" onclick="event.preventDefault()">Send to Boop</a></p>
+        <h3>On iPhone (Safari)</h3>
+        <ol>
+          <li><button type="button" id="copy-bookmarklet">Copy bookmark code</button></li>
+          <li>Tap Share, then Add Bookmark. Name it "Send to Boop" and save.</li>
+          <li>Open Bookmarks, tap Edit, open the new bookmark, and replace its address with the copied code.</li>
+          <li>After playing, on the game's site, open Bookmarks and tap "Send to Boop".</li>
+        </ol>
+        <h3>On Android (Chrome)</h3>
+        <p>Same as iPhone to create it. To use it, type "Send to Boop" in the address bar on the game's site and tap the bookmark in the suggestions.</p>
+      </details>
     </section>
-
-    <details class="card import-help">
-      <summary>Skip the pasting: import straight from the game</summary>
-      <p>Add a "Send to Boop" bookmark once. After you play, open the bookmark while you're still on maptap.gg or farflung.game, and your scores (including past days) land here.</p>
-      <h3>On a computer</h3>
-      <p>Drag this to your bookmarks bar: <a id="bookmarklet-link" class="bookmarklet" onclick="event.preventDefault()">Send to Boop</a></p>
-      <h3>On iPhone (Safari)</h3>
-      <ol>
-        <li><button type="button" id="copy-bookmarklet">Copy bookmark code</button></li>
-        <li>Tap Share, then Add Bookmark. Name it "Send to Boop" and save.</li>
-        <li>Open Bookmarks, tap Edit, open the new bookmark, and replace its address with the copied code.</li>
-        <li>After playing, on the game's site, open Bookmarks and tap "Send to Boop".</li>
-      </ol>
-      <h3>On Android (Chrome)</h3>
-      <p>Same as iPhone to create it. To use it, type "Send to Boop" in the address bar on the game's site and tap the bookmark in the suggestions.</p>
-    </details>
 
     <nav class="tabs">
       <button data-game="maptap">MapTap</button>

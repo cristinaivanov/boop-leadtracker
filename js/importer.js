@@ -33,17 +33,29 @@ export function readImportHash(hash) {
   throw new Error('The import link is for an unknown game.');
 }
 
+const isLabel = (s) => typeof s === 'string' && s.length > 0 && s.length <= 100;
+
+// Older bookmarks send bare scores (MapTap) or [tier, km] (Farflung) without place details, and a timed-out round can lack one.
+function detailsOrNone(values, isValid) {
+  const cleaned = values.map((v) => (isValid(v) ? v : null));
+  return cleaned.some((v) => v !== null) ? cleaned : undefined;
+}
+
 function maptapResults(entries) {
   if (!Array.isArray(entries)) return [];
   return entries
+    .map(([date, rounds, final]) => [date, Array.isArray(rounds) ? rounds.map((r) => (Array.isArray(r) ? r : [r])) : null, final])
     .filter(([date, rounds, final]) => ISO_DATE.test(date)
-      && Array.isArray(rounds) && rounds.length === 5 && rounds.every((s) => isInt(s, 0, 100))
+      && rounds?.length === 5 && rounds.every(([score]) => isInt(score, 0, 100))
       && isInt(final, 1, 100000))
     .map(([date, rounds, final]) => ({
       game: 'maptap',
       puzzle: date,
       total: final,
-      parts: { rounds: rounds.map((score) => ({ score })) },
+      parts: {
+        rounds: rounds.map(([score]) => ({ score })),
+        cities: detailsOrNone(rounds.map(([, city]) => city), isLabel),
+      },
     }));
 }
 
@@ -52,11 +64,17 @@ function farflungResults(entries) {
   return entries
     .filter(([date, rounds]) => ISO_DATE.test(date) && date >= FARFLUNG_EPOCH
       && Array.isArray(rounds) && rounds.length === 5
-      && rounds.every(([tier, km]) => Object.hasOwn(FARFLUNG_TIER_NAMES, tier) && isInt(km, 0, 100)))
+      && rounds.every((r) => Array.isArray(r) && Object.hasOwn(FARFLUNG_TIER_NAMES, r[0]) && isInt(r[1], 0, 100)))
     .map(([date, rounds]) => ({
       game: 'farflung',
       puzzle: String(farflungNumber(date)),
       total: rounds.reduce((sum, [, km]) => sum + km, 0),
-      parts: { rounds: rounds.map(([tier]) => FARFLUNG_TIER_NAMES[tier]), max: FARFLUNG_MAX_KM },
+      parts: {
+        rounds: rounds.map(([tier]) => FARFLUNG_TIER_NAMES[tier]),
+        max: FARFLUNG_MAX_KM,
+        countries: detailsOrNone(rounds.map(([, , country]) => country), isLabel),
+        codes: detailsOrNone(rounds.map(([, , , code]) => code), (c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c)),
+        prompts: detailsOrNone(rounds.map(([, , , , prompt]) => prompt), (p) => typeof p === 'string' && /^[a-z0-9-]{1,100}$/.test(p)),
+      },
     }));
 }

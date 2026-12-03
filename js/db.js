@@ -21,6 +21,12 @@ export function fetchScores(game) {
   return request(`scores?select=player,puzzle,total,parts,created_at&game=eq.${game}&order=created_at.asc`);
 }
 
+export async function fetchScore(game, puzzle, player) {
+  const q = new URLSearchParams({ select: 'total,parts', game: `eq.${game}`, puzzle: `eq.${puzzle}`, player: `eq.${player}` });
+  const rows = await request(`scores?${q}`);
+  return rows[0] ?? null;
+}
+
 export function saveScores(rows) {
   return request('scores?on_conflict=game,puzzle,player', {
     method: 'POST',

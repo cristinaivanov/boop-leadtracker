@@ -1,5 +1,5 @@
 import { parseResult, GAMES } from './parse.js';
-import { fetchScores, saveScores, isConfigured } from './db.js';
+import { fetchScores, fetchScore, saveScores, isConfigured } from './db.js';
 import { readImportHash } from './importer.js';
 import { bookmarkletHref } from './bookmarklet.js';
 
@@ -33,10 +33,13 @@ function puzzlesFor(scores, game) {
   return game === 'farflung' ? unique.sort((a, b) => Number(a) - Number(b)) : unique.sort();
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function puzzleLabel(game, puzzle) {
   if (game === 'farflung') return `#${puzzle}`;
   const [y, m, d] = puzzle.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const label = `${d} ${MONTHS[m - 1]}`;
+  return y === new Date().getFullYear() ? label : `${label} ${y}`;
 }
 
 function withRanks(rows, key) {
@@ -48,64 +51,78 @@ function withRanks(rows, key) {
   });
 }
 
-function groupBy(items, keyOf) {
-  const groups = new Map();
-  for (const item of items) {
-    const key = keyOf(item);
-    groups.set(key, [...(groups.get(key) || []), item]);
-  }
-  return groups;
-}
+const cityOf = (place) => place.split(',')[0].trim();
+const countryOf = (place) => place.split(',').at(-1).trim();
+const promptLabel = (id) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
+const sub = (text, title = text) => (text ? `<span class="sub" title="${escapeHtml(title)}">${escapeHtml(text)}</span>` : '');
 
-function roundCells(game, parts) {
-  return (parts.rounds || []).map((r) => {
-    if (game === 'maptap') return `<td class="num round">${r.score}</td>`;
-    return `<td class="round"><span class="tier tier-${r.toLowerCase()}" title="${r}">${TIER_SHORT[r] || escapeHtml(r)}</span></td>`;
+function roundCells(game, parts, { showPlaces }) {
+  return (parts.rounds || []).map((r, i) => {
+    if (game === 'maptap') {
+      const city = parts.cities?.[i];
+      return `<td class="num round">${r.score}${showPlaces ? sub(city && cityOf(city), city) : ''}</td>`;
+    }
+    const country = parts.countries?.[i];
+    const tier = `tier tier-${r.toLowerCase()}`;
+    if (!country) return `<td class="round"><span class="${tier}" title="${r}">${TIER_SHORT[r] || escapeHtml(r)}</span></td>`;
+    const code = parts.codes?.[i] || country;
+    return `<td class="round"><span class="${tier} country" title="${escapeHtml(country)} · ${r}"><span class="full">${escapeHtml(country)}</span><span class="short">${escapeHtml(code)}</span></span></td>`;
   }).join('');
 }
 
-function renderDay() {
-  const rows = withRanks(state.scores.filter((s) => s.puzzle === state.puzzle), 'total');
-  if (!rows.length) return '<p class="empty">No scores yet. Paste yours above!</p>';
-  const roundHeaders = [1, 2, 3, 4, 5].map((n) => `<th class="round">R${n}</th>`).join('');
+function roundHeaders(rows, game) {
+  const withPlaces = rows.find((r) => (game === 'maptap' ? r.parts.cities : r.parts.prompts));
+  return [0, 1, 2, 3, 4].map((i) => {
+    const place = game === 'maptap' ? withPlaces?.parts.cities?.[i] : withPlaces?.parts.prompts?.[i];
+    if (!place) return `<th class="round">R${i + 1}</th>`;
+    const [main, detail] = game === 'maptap' ? [cityOf(place), countryOf(place)] : [promptLabel(place), ''];
+    return `<th class="round place" title="${escapeHtml(game === 'maptap' ? place : main)}">
+      <span class="rn">R${i + 1}</span><span class="place-main">${escapeHtml(main)}</span>${detail && detail !== main ? `<span class="place-sub">${escapeHtml(detail)}</span>` : ''}</th>`;
+  }).join('');
+}
+
+const ALL_TIME_LIMIT = 50;
+
+function scoreTable(rows, { showPuzzle }) {
+  const headers = showPuzzle ? [1, 2, 3, 4, 5].map((n) => `<th class="round">R${n}</th>`).join('') : roundHeaders(rows, state.game);
   return `<div class="table-wrap"><table>
-    <thead><tr><th class="rank">#</th><th class="player">Player</th>${roundHeaders}<th class="num total">Total</th></tr></thead>
+    <thead><tr><th class="rank">#</th><th class="player">Player</th>${headers}<th class="num total">Total</th></tr></thead>
     <tbody>${rows.map((r) => `
       <tr class="${sameName(r.player, state.player) ? 'me' : ''}">
-        <td class="rank${r.rank === 1 ? ' top' : ''}">${r.rank}</td>
-        <td class="player">${escapeHtml(r.player)}</td>
-        ${roundCells(state.game, r.parts)}
+        <td class="rank">${r.rank}</td>
+        <td class="player"><span class="name">${escapeHtml(r.player)}</span>${showPuzzle ? `<span class="when">${puzzleLabel(state.game, r.puzzle)}</span>` : ''}</td>
+        ${roundCells(state.game, r.parts, { showPlaces: showPuzzle })}
         <td class="num total">${r.total}${r.parts.max ? `<span class="max">/${r.parts.max}</span>` : ''}</td>
       </tr>`).join('')}
     </tbody></table></div>`;
 }
 
+function roundKey(rows) {
+  const places = state.game === 'maptap'
+    ? rows.find((r) => r.parts.cities)?.parts.cities
+    : rows.find((r) => r.parts.prompts)?.parts.prompts?.map((p) => p && promptLabel(p));
+  if (!places) return '';
+  return `<ol class="round-key">${places.map((place, i) => `<li><span>R${i + 1}</span> ${place ? escapeHtml(place) : ''}</li>`).join('')}</ol>`;
+}
+
+const TIER_KM = [['Common', 40], ['Uncommon', 55], ['Rare', 70], ['Elusive', 85], ['Farflung', 100], ['Miss', 0]];
+
+function tierLegend() {
+  if (state.game !== 'farflung') return '';
+  return `<ul class="tier-legend">${TIER_KM.map(([tier, km]) => `<li><span class="tier tier-${tier.toLowerCase()}${tier === 'Miss' ? ' country' : ''}">${tier}</span> ${km} km</li>`).join('')}</ul>`;
+}
+
+function renderDay() {
+  const rows = withRanks(state.scores.filter((s) => s.puzzle === state.puzzle), 'total');
+  if (!rows.length) return '<p class="empty">No scores yet. Paste yours above!</p>';
+  return roundKey(rows) + scoreTable(rows, { showPuzzle: false }) + tierLegend();
+}
+
 function renderAllTime() {
-  const byPuzzle = groupBy(state.scores, (s) => s.puzzle);
-  const winners = new Set();
-  for (const rows of byPuzzle.values()) {
-    const best = Math.max(...rows.map((r) => r.total));
-    rows.filter((r) => r.total === best).forEach((r) => winners.add(`${r.puzzle}|${r.player.toLowerCase()}`));
-  }
-  const byPlayer = groupBy(state.scores, (s) => s.player.trim().toLowerCase());
-  const stats = [...byPlayer.values()].map((rows) => ({
-    player: rows.at(-1).player,
-    played: rows.length,
-    wins: rows.filter((r) => winners.has(`${r.puzzle}|${r.player.toLowerCase()}`)).length,
-    avg: Math.round(rows.reduce((sum, r) => sum + r.total, 0) / rows.length),
-    best: Math.max(...rows.map((r) => r.total)),
-  }));
-  if (!stats.length) return '<p class="empty">No scores yet.</p>';
-  const rows = withRanks(stats, 'avg');
-  return `<div class="table-wrap"><table>
-    <thead><tr><th class="rank">#</th><th class="player">Player</th><th class="num">Avg</th><th class="num">Best</th><th class="num">Wins</th><th class="num">Played</th></tr></thead>
-    <tbody>${rows.map((r) => `
-      <tr class="${sameName(r.player, state.player) ? 'me' : ''}">
-        <td class="rank${r.rank === 1 ? ' top' : ''}">${r.rank}</td>
-        <td class="player">${escapeHtml(r.player)}</td>
-        <td class="num total">${r.avg}</td><td class="num">${r.best}</td><td class="num">${r.wins}</td><td class="num">${r.played}</td>
-      </tr>`).join('')}
-    </tbody></table></div>`;
+  if (!state.scores.length) return '<p class="empty">No scores yet.</p>';
+  const oldestFirst = puzzlesFor(state.scores, state.game);
+  const byAge = [...state.scores].sort((a, b) => oldestFirst.indexOf(a.puzzle) - oldestFirst.indexOf(b.puzzle));
+  return scoreTable(withRanks(byAge, 'total').slice(0, ALL_TIME_LIMIT), { showPuzzle: true }) + tierLegend();
 }
 
 function render() {
@@ -248,7 +265,9 @@ async function submitResult(raw) {
   document.querySelectorAll('#clipboard-button, #paste-submit').forEach((b) => { b.disabled = true; });
   showStatus('Saving…', 'info');
   try {
-    await saveScores([{ ...result, player: state.player, raw: raw.trim() }]);
+    const existing = await fetchScore(result.game, result.puzzle, state.player);
+    const parts = existing?.total === result.total ? { ...existing.parts, ...result.parts, rounds: existing.parts.rounds ?? result.parts.rounds } : result.parts;
+    await saveScores([{ ...result, parts, player: state.player, raw: raw.trim() }]);
     $('#paste-input').value = '';
     $('#paste-form').hidden = true;
     await showPuzzle(result.game, result.puzzle);
