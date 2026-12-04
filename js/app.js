@@ -1,6 +1,6 @@
 import { parseResult, GAMES } from './parse.js';
 import { fetchScores, fetchScore, saveScores, isConfigured } from './db.js';
-import { readImportHash } from './importer.js';
+import { readImportHash, farflungDate, farflungNumber } from './importer.js';
 import { bookmarkletHref } from './bookmarklet.js';
 
 const PLAYER_KEY = 'leadtracker.player';
@@ -12,6 +12,7 @@ const state = {
   player: localStorage.getItem(PLAYER_KEY) || '',
   game: localStorage.getItem(GAME_KEY) || 'maptap',
   view: 'day',
+  revealAnswers: false,
   puzzle: null,
   scores: [],
   loading: false,
@@ -35,11 +36,32 @@ function puzzlesFor(scores, game) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function puzzleLabel(game, puzzle) {
-  if (game === 'farflung') return `#${puzzle}`;
-  const [y, m, d] = puzzle.split('-').map(Number);
+function dateLabel(isoDate) {
+  const [y, m, d] = isoDate.split('-').map(Number);
   const label = `${d} ${MONTHS[m - 1]}`;
   return y === new Date().getFullYear() ? label : `${label} ${y}`;
+}
+
+function puzzleLabel(game, puzzle) {
+  return game === 'farflung' ? `${dateLabel(farflungDate(puzzle))} (#${puzzle})` : dateLabel(puzzle);
+}
+
+function puzzleLabelHtml(game, puzzle) {
+  if (game !== 'farflung') return dateLabel(puzzle);
+  return `${dateLabel(farflungDate(puzzle))} <span class="puzzle-no">(#${escapeHtml(puzzle)})</span>`;
+}
+
+function todaysPuzzle(game) {
+  const now = new Date();
+  const isoDate = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  return game === 'farflung' ? String(farflungNumber(isoDate)) : isoDate;
+}
+
+// Falls back to the newest day when nobody has played today yet.
+function homePuzzle() {
+  const puzzles = puzzlesFor(state.scores, state.game);
+  const today = todaysPuzzle(state.game);
+  return puzzles.includes(today) ? today : puzzles.at(-1);
 }
 
 function withRanks(rows, key) {
@@ -56,7 +78,7 @@ const countryOf = (place) => place.split(',').at(-1).trim();
 const promptLabel = (id) => id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' ');
 const sub = (text, title = text) => (text ? `<span class="sub" title="${escapeHtml(title)}">${escapeHtml(text)}</span>` : '');
 
-function roundCells(game, parts, { showPlaces }) {
+function roundCells(game, parts, { showPlaces, showAnswers }) {
   return (parts.rounds || []).map((r, i) => {
     if (game === 'maptap') {
       const city = parts.cities?.[i];
@@ -64,9 +86,13 @@ function roundCells(game, parts, { showPlaces }) {
     }
     const country = parts.countries?.[i];
     const tier = `tier tier-${r.toLowerCase()}`;
-    if (!country) return `<td class="round"><span class="${tier}" title="${r}">${TIER_SHORT[r] || escapeHtml(r)}</span></td>`;
+    if (!country || !showAnswers) return `<td class="round"><span class="${tier}"><span class="full">${escapeHtml(r)}</span><span class="short">${TIER_SHORT[r] || escapeHtml(r)}</span></span></td>`;
     const code = parts.codes?.[i] || country;
-    return `<td class="round"><span class="${tier} country" title="${escapeHtml(country)} · ${r}"><span class="full">${escapeHtml(country)}</span><span class="short">${escapeHtml(code)}</span></span></td>`;
+    const prompt = parts.prompts?.[i];
+    const hint = prompt
+      ? `tabindex="0" data-question="${escapeHtml(promptLabel(prompt))}" data-answer="${escapeHtml(country)} · ${r}"`
+      : `title="${escapeHtml(country)} · ${r}"`;
+    return `<td class="round"><span class="${tier} country" ${hint}><span class="full">${escapeHtml(country)}</span><span class="short">${escapeHtml(code)}</span></span></td>`;
   }).join('');
 }
 
@@ -83,15 +109,15 @@ function roundHeaders(rows, game) {
 
 const ALL_TIME_LIMIT = 50;
 
-function scoreTable(rows, { showPuzzle }) {
-  const headers = showPuzzle ? [1, 2, 3, 4, 5].map((n) => `<th class="round">R${n}</th>`).join('') : roundHeaders(rows, state.game);
+function scoreTable(rows, { showPuzzle, showAnswers = true }) {
+  const headers = showPuzzle || !showAnswers ? [1, 2, 3, 4, 5].map((n) => `<th class="round">R${n}</th>`).join('') : roundHeaders(rows, state.game);
   return `<div class="table-wrap"><table>
     <thead><tr><th class="rank">#</th><th class="player">Player</th>${headers}<th class="num total">Total</th></tr></thead>
     <tbody>${rows.map((r) => `
       <tr class="${sameName(r.player, state.player) ? 'me' : ''}">
         <td class="rank">${r.rank}</td>
-        <td class="player"><span class="name">${escapeHtml(r.player)}</span>${showPuzzle ? `<span class="when">${puzzleLabel(state.game, r.puzzle)}</span>` : ''}</td>
-        ${roundCells(state.game, r.parts, { showPlaces: showPuzzle })}
+        <td class="player"><span class="name">${escapeHtml(r.player)}</span>${showPuzzle ? `<span class="when">${puzzleLabelHtml(state.game, r.puzzle)}</span>` : ''}</td>
+        ${roundCells(state.game, r.parts, { showPlaces: showPuzzle, showAnswers })}
         <td class="num total">${r.total}${r.parts.max ? `<span class="max">/${r.parts.max}</span>` : ''}</td>
       </tr>`).join('')}
     </tbody></table></div>`;
@@ -105,25 +131,79 @@ function roundKey(rows) {
   return `<ol class="round-key">${places.map((place, i) => `<li><span>R${i + 1}</span> ${place ? escapeHtml(place) : ''}</li>`).join('')}</ol>`;
 }
 
+const EYE_ICON = '<path d="M1.5 8S4 3 8 3s6.5 5 6.5 5S12 13 8 13 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/>';
+const EYE_OFF_ICON = '<path d="M6.3 3.2A6.4 6.4 0 0 1 8 3c4 0 6.5 5 6.5 5a12 12 0 0 1-1.8 2.4M4.2 4.4C2.4 5.7 1.5 8 1.5 8S4 13 8 13c1.4 0 2.6-.5 3.6-1.2M6.6 6.6a2 2 0 0 0 2.8 2.8M2 2l12 12"/>';
+const icon = (paths) => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
 const TIER_KM = [['Common', 40], ['Uncommon', 55], ['Rare', 70], ['Elusive', 85], ['Farflung', 100], ['Miss', 0]];
 
-function tierLegend() {
+function tierLegend(rows) {
   if (state.game !== 'farflung') return '';
-  return `<ul class="tier-legend">${TIER_KM.map(([tier, km]) => `<li><span class="tier tier-${tier.toLowerCase()}${tier === 'Miss' ? ' country' : ''}">${tier}</span> ${km} km</li>`).join('')}</ul>`;
+  const questionHint = rows.some((r) => r.parts.prompts)
+    ? '<p class="question-hint"><span class="on-touch">Tap</span><span class="on-hover">Hover over</span> a country to see its question.</p>'
+    : '';
+  return `<ul class="tier-legend">${TIER_KM.map(([tier, km]) => `<li><span class="tier tier-${tier.toLowerCase()}${tier === 'Miss' ? ' country' : ''}">${tier}</span> ${km} km</li>`).join('')}</ul>${questionHint}`;
 }
 
 function renderDay() {
   const rows = withRanks(state.scores.filter((s) => s.puzzle === state.puzzle), 'total');
   if (!rows.length) return '<p class="empty">No scores yet. Paste yours above!</p>';
-  return roundKey(rows) + scoreTable(rows, { showPuzzle: false }) + tierLegend();
+  const hasAnswers = state.game === 'farflung' && rows.some((r) => r.parts.countries || r.parts.prompts);
+  const showAnswers = !hasAnswers || state.revealAnswers;
+  const toggle = hasAnswers
+    ? `<button type="button" class="reveal-answers" aria-pressed="${showAnswers}">${showAnswers ? `${icon(EYE_OFF_ICON)}Hide answers` : `${icon(EYE_ICON)}Reveal answers`}</button>`
+    : '';
+  const home = homePuzzle();
+  const backHome = state.puzzle !== home
+    ? `<button type="button" class="go-today">${home === todaysPuzzle(state.game) ? 'Today' : 'Latest'}</button>`
+    : '';
+  const actions = toggle || backHome ? `<div class="day-actions">${toggle}${backHome}</div>` : '';
+  return actions + (showAnswers ? roundKey(rows) : '') + scoreTable(rows, { showPuzzle: false, showAnswers }) + tierLegend(showAnswers ? rows : []);
 }
 
 function renderAllTime() {
   if (!state.scores.length) return '<p class="empty">No scores yet.</p>';
   const oldestFirst = puzzlesFor(state.scores, state.game);
   const byAge = [...state.scores].sort((a, b) => oldestFirst.indexOf(a.puzzle) - oldestFirst.indexOf(b.puzzle));
-  return scoreTable(withRanks(byAge, 'total').slice(0, ALL_TIME_LIMIT), { showPuzzle: true }) + tierLegend();
+  const top = withRanks(byAge, 'total').slice(0, ALL_TIME_LIMIT);
+  return scoreTable(top, { showPuzzle: true }) + tierLegend(top);
 }
+
+const questionPop = Object.assign(document.createElement('div'), { className: 'question-pop', hidden: true });
+questionPop.setAttribute('role', 'tooltip');
+document.body.append(questionPop);
+let questionFor = null;
+
+function showQuestion(pill) {
+  if (questionFor === pill) return;
+  questionFor = pill;
+  questionPop.innerHTML = `<strong>${escapeHtml(pill.dataset.question)}</strong><span>${escapeHtml(pill.dataset.answer)}</span>`;
+  questionPop.hidden = false;
+  const pillBox = pill.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = questionPop;
+  const viewportWidth = document.documentElement.clientWidth;
+  const left = Math.max(8, Math.min(pillBox.left + pillBox.width / 2 - width / 2, viewportWidth - width - 8));
+  const below = pillBox.bottom + 6;
+  const top = below + height > window.innerHeight - 8 ? pillBox.top - height - 6 : below;
+  questionPop.style.left = `${left}px`;
+  questionPop.style.top = `${top}px`;
+}
+
+function hideQuestion() {
+  questionFor = null;
+  questionPop.hidden = true;
+}
+
+const pillAt = (target) => target.closest?.('[data-question]');
+const canHover = matchMedia('(hover: hover)');
+document.addEventListener('mouseover', (e) => { if (canHover.matches && pillAt(e.target)) showQuestion(pillAt(e.target)); });
+document.addEventListener('mouseout', (e) => { if (canHover.matches && pillAt(e.target) && !pillAt(e.relatedTarget ?? document.body)) hideQuestion(); });
+document.addEventListener('click', (e) => (pillAt(e.target) ? showQuestion(pillAt(e.target)) : hideQuestion()));
+document.addEventListener('focusin', (e) => { if (pillAt(e.target)) showQuestion(pillAt(e.target)); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideQuestion(); });
+// The popover is fixed to the viewport, so any scroll (page or table) would leave it pointing at the wrong pill.
+document.addEventListener('scroll', hideQuestion, { capture: true, passive: true });
+window.addEventListener('resize', hideQuestion);
 
 function render() {
   $('#name-screen').hidden = Boolean(state.player);
@@ -144,6 +224,7 @@ function render() {
   $('#prev-day').disabled = idx <= 0;
   $('#next-day').disabled = idx < 0 || idx >= puzzles.length - 1;
 
+  hideQuestion();
   const board = $('#board');
   if (state.error) board.innerHTML = `<p class="error">${escapeHtml(state.error)}</p>`;
   else if (state.loading && !state.scores.length) board.innerHTML = '<p class="empty">Loading…</p>';
@@ -321,6 +402,15 @@ function stepPuzzle(delta) {
   const next = puzzles[puzzles.indexOf(state.puzzle) + delta];
   if (next) { state.puzzle = next; render(); }
 }
+$('#board').addEventListener('click', (e) => {
+  if (e.target.closest('.reveal-answers')) {
+    state.revealAnswers = !state.revealAnswers;
+    render();
+  } else if (e.target.closest('.go-today')) {
+    state.puzzle = homePuzzle();
+    render();
+  }
+});
 $('#prev-day').addEventListener('click', () => stepPuzzle(-1));
 $('#next-day').addEventListener('click', () => stepPuzzle(1));
 

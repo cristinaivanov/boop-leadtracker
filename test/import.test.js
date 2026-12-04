@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { readImportHash, farflungNumber } from '../js/importer.js';
+import { readImportHash, farflungNumber, farflungDate } from '../js/importer.js';
 import { bookmarkletHref } from '../js/bookmarklet.js';
 
 const APP = 'https://example.test/leadtracker/';
@@ -48,6 +48,8 @@ function runBookmarklet(hostname, storage) {
 test('Farflung puzzle numbers count from 2026-10-05', () => {
   assert.equal(farflungNumber('2026-10-05'), 1);
   assert.equal(farflungNumber('2026-12-03'), 60);
+  assert.equal(farflungDate('60'), '2026-12-03');
+  assert.equal(farflungDate(1), '2026-10-05');
 });
 
 test('bookmarklet on maptap.gg sends finished days to the app', () => {

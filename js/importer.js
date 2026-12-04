@@ -19,6 +19,11 @@ export function farflungNumber(isoDate) {
   return Math.round((utc(isoDate) - utc(FARFLUNG_EPOCH)) / DAY_MS) + 1;
 }
 
+export function farflungDate(number) {
+  const [y, m, d] = FARFLUNG_EPOCH.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d) + (Number(number) - 1) * DAY_MS).toISOString().slice(0, 10);
+}
+
 export function readImportHash(hash) {
   const match = hash.match(/^#import=(.+)$/);
   if (!match) return null;
